@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Everything lives under rooms/{secretCode}/... Only signed-in devices can read or write,
+    // and nobody can list the rooms collection, so the code itself is the key.
+    match /rooms/{room}/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

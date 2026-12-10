@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A song for you 💗</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       font-family:system-ui,sans-serif;background:linear-gradient(#fff5f7,#ffe3ec);color:#5a3b45;text-align:center}
+  .card{background:#fff;border:2px solid #ffd9e4;border-radius:24px;padding:28px 22px;max-width:340px;width:88%;
+        box-shadow:0 6px 18px rgba(255,111,156,.18)}
+  .note{font-size:46px;margin:0}
+  h1{font-size:20px;margin:8px 0 2px}
+  p{margin:4px 0 16px;color:#a77b8a}
+  a.btn{display:block;margin:10px 0;padding:12px;border-radius:18px;font-weight:700;text-decoration:none;color:#fff;background:#ff6f9c}
+  a.alt{background:#ff8fb1}
+</style>
+</head>
+<body>
+<div class="card">
+  <p class="note">🎵</p>
+  <h1 id="title">A song for you</h1>
+  <p id="artist"></p>
+  <a class="btn" id="nook" href="#">Open in Our Little Nook 💗</a>
+  <a class="btn alt" id="yt" href="#">Open in YouTube Music</a>
+</div>
+<script>
+  // Link format: this page ?v=VIDEOID&t=Title&a=Artist
+  var q = new URLSearchParams(location.search);
+  var v = q.get('v') || '';
+  var t = q.get('t') || '';
+  var a = q.get('a') || '';
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(v)) {
+    document.getElementById('title').textContent = 'This link looks incomplete';
+    document.getElementById('nook').style.display = 'none';
+    document.getElementById('yt').style.display = 'none';
+  } else {
+    if (t) document.getElementById('title').textContent = t;
+    document.getElementById('artist').textContent = a;
+    var yt = 'https://music.youtube.com/watch?v=' + encodeURIComponent(v);
+    var path = 'song/' + encodeURIComponent(v) + '?t=' + encodeURIComponent(t) + '&a=' + encodeURIComponent(a);
+    var isAndroid = /Android/i.test(navigator.userAgent);
+    // Android: open the app, and fall back to YouTube Music if the app is not installed.
+    var intent = 'intent://' + path + '#Intent;scheme=ourlittlenook;package=com.ourlittlenook.app;' +
+                 'S.browser_fallback_url=' + encodeURIComponent(yt) + ';end';
+    document.getElementById('nook').href = isAndroid ? intent : yt;
+    document.getElementById('yt').href = yt;
+    if (isAndroid) setTimeout(function () { location.href = intent; }, 300);
+  }
+</script>
+</body>
+</html>

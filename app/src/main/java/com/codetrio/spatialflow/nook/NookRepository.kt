@@ -127,8 +127,13 @@ object NookRepository {
         room(code).collection("messages").document(message.id).set(message).awaitResult()
     }
 
-    suspend fun saveMemory(code: String, memory: NookMemory) {
-        room(code).collection("memories").document(memory.id).set(memory).awaitResult()
+    /**
+     * Returns true when the server confirmed the save, false when it is only stored on this phone
+     * so far (no internet): Firestore keeps it and uploads it by itself later.
+     */
+    suspend fun saveMemory(code: String, memory: NookMemory): Boolean {
+        val task = room(code).collection("memories").document(memory.id).set(memory)
+        return kotlinx.coroutines.withTimeoutOrNull(10_000L) { task.awaitResult(); true } ?: false
     }
 
     suspend fun saveSong(code: String, song: NookSong) {

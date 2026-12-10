@@ -2,6 +2,7 @@
 
 package com.codetrio.spatialflow.ui.player
 
+import androidx.compose.material.icons.rounded.Favorite
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -864,6 +865,23 @@ private fun MainOptionsView(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         onClick = onTrackInfoClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OptionGridTile(
+                        icon = Icons.Rounded.Favorite,
+                        title = "Send to our Nook",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = {
+                            onDismissRequest()
+                            com.codetrio.spatialflow.nook.NookBridge.addCurrentSong(context)
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }

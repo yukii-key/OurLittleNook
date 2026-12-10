@@ -252,6 +252,7 @@ class MainActivity : AppCompatActivity() {
 
         // Share what is playing with your person (Our Little Nook)
         NowPlayingSync.start(lifecycleScope, nookViewModel, playerViewModel)
+        com.codetrio.spatialflow.nook.NookBridge.viewModel = nookViewModel
         // Permissions are now handled in Onboarding Screen
 
         setContent {
@@ -277,19 +278,6 @@ class MainActivity : AppCompatActivity() {
 
             val currentSong by playerViewModel.currentSong.collectAsStateWithLifecycle()
 
-            // Full-screen music video (opened from the video button in the player)
-            val videoFullscreen by com.codetrio.spatialflow.ui.player.MusicVideoState.fullscreen.collectAsStateWithLifecycle()
-            val fullscreenSong = currentSong
-            LaunchedEffect(videoFullscreen, fullscreenSong?.videoId) {
-                if (videoFullscreen && fullscreenSong?.videoId.isNullOrBlank()) {
-                    com.codetrio.spatialflow.ui.player.MusicVideoState.setFullscreen(false)
-                }
-            }
-            if (videoFullscreen && fullscreenSong != null && !fullscreenSong.videoId.isNullOrBlank()) {
-                com.codetrio.spatialflow.ui.player.MusicVideoFullscreen(playerViewModel, fullscreenSong) {
-                    com.codetrio.spatialflow.ui.player.MusicVideoState.setFullscreen(false)
-                }
-            }
             val playerBackgroundColor by playerViewModel.playerBackgroundColor.collectAsStateWithLifecycle()
 
             // Debounce dynamic album color updates to prevent full-app root recomposition storms
@@ -985,11 +973,7 @@ class MainActivity : AppCompatActivity() {
                                         NookScreen(
                                             viewModel = nookViewModel,
                                             bottomOverlay = nookNavVisible + nookMini,
-                                            onPlaySong = { playerViewModel.playSong(it) },
-                                            onWatchVideo = {
-                                                com.codetrio.spatialflow.ui.player.MusicVideoState.set(true)
-                                                playerViewModel.expandPlayer()
-                                            }
+                                            onPlaySong = { playerViewModel.playSong(it) }
                                         )
                                     }
                                     composableWithBlur("effects") {

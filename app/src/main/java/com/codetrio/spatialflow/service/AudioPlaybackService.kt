@@ -1408,7 +1408,7 @@ class AudioPlaybackService : MediaSessionService() {
             .build()
         playerInstance.setAudioAttributes(attrs, handleAudioFocus)
         playerInstance.setWakeMode(C.WAKE_MODE_NETWORK)
-        playerInstance.skipSilenceEnabled = false
+        playerInstance.skipSilenceEnabled = appSettings.getBoolean("skip_silence", false)
 
         // Add real-time format and DAC synchronization analytics listener
         playerInstance.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -3895,6 +3895,11 @@ class AudioPlaybackService : MediaSessionService() {
             }
             if (KEY_CROSSFADE_DURATION == key || KEY_CROSSFADE_ENABLED == key || "crossfade_mode" == key || KEY_AUDIO_FOCUS == key || "autoplay_enabled" == key || KEY_DISCONNECT_ACTION == key || KEY_RESUME_ON_CONNECT == key || KEY_AUTOMIX_ENABLED == key || KEY_AUTOMIX_PERFORMANCE_MODE == key) {
                 loadAudioPreferences()
+            }
+            if ("skip_silence" == key) {
+                val skip = prefs.getBoolean("skip_silence", false)
+                try { player.skipSilenceEnabled = skip } catch (_: Exception) {}
+                try { nextPlayer?.skipSilenceEnabled = skip } catch (_: Exception) {}
             }
             if ("haptic_pause_background" == key) {
                 hapticPauseInBackground = prefs.getBoolean("haptic_pause_background", true)

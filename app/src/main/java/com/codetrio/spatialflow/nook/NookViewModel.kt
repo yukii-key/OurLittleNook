@@ -1,5 +1,6 @@
 package com.codetrio.spatialflow.nook
 
+import java.io.File
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -25,6 +26,21 @@ import java.util.UUID
 class NookViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("nook", Context.MODE_PRIVATE)
+
+    // ---- look & feel (saved on this phone only) ----
+    private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, "strawberry") ?: "strawberry")
+    val themeId: StateFlow<String> = _themeId.asStateFlow()
+
+    private val _darkMode = MutableStateFlow(prefs.getString(KEY_DARK, "auto") ?: "auto")
+    val darkMode: StateFlow<String> = _darkMode.asStateFlow()
+
+    private val _background = MutableStateFlow(prefs.getString(KEY_BG, null)?.takeIf { File(it).exists() })
+    /** Path of the custom background picture, or null. */
+    val background: StateFlow<String?> = _background.asStateFlow()
+
+    private val _bgDim = MutableStateFlow(prefs.getFloat(KEY_BG_DIM, 0.55f))
+    /** How strongly the theme colour covers the picture (higher = easier to read). */
+    val bgDim: StateFlow<Float> = _bgDim.asStateFlow()
 
     private val _roomCode = MutableStateFlow(prefs.getString(KEY_ROOM, "") ?: "")
     val roomCode: StateFlow<String> = _roomCode.asStateFlow()
@@ -258,6 +274,7 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
         val code = _roomCode.value
         val cleanTitle = title.trim()
         if (code.isBlank() || cleanTitle.isEmpty() || _myId.value.isBlank()) {
+            _toasts.tryEmit("Set your name first (tap the bunny and bear) 🌷")
             onDone(false)
             return
         }
@@ -285,8 +302,17 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
                     song = song.trim(),
                     songUrl = if (songUrl.startsWith("https://")) songUrl else ""
                 )
+                // Firestore documents are limited to 1 MB; stay well under it.
+                if (photos.sumOf { it.length } > 800_000) {
+                    _toasts.tryEmit("Those pictures are too big, try fewer or smaller ones 🥺")
+                    onDone(false)
+                    return@launch
+                }
                 _bursts.tryEmit(listOf("📸", "💖"))
-                NookRepository.saveMemory(code, memory)
+                val confirmed = NookRepository.saveMemory(code, memory)
+                if (!confirmed) {
+                    _toasts.tryEmit("Saved on this phone 📴 It will upload when you’re back online")
+                }
                 onDone(true)
             } catch (e: Exception) {
                 _toasts.tryEmit("Couldn’t save, try again 🥺")
@@ -412,6 +438,57 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
                 lastPublished = null // try again on the next change
             }
         }
+    }
+
+    // ---------- look & feel ----------
+
+    fun setTheme(id: String) {
+        _themeId.value = id
+        prefs.edit().putString(KEY_THEME, id).apply()
+    }
+
+    fun setDarkMode(mode: String) {
+        _darkMode.value = mode
+        prefs.edit().putString(KEY_DARK, mode).apply()
+    }
+
+    fun setBackgroundDim(value: Float) {
+        _bgDim.value = value
+        prefs.edit().putFloat(KEY_BG_DIM, value).apply()
+    }
+
+    fun setBackground(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val out = File(app.filesDir, "nook_bg_${System.currentTimeMillis()}.jpg")
+            val ok = withContext(Dispatchers.IO) { NookImages.saveJpeg(app.contentResolver, uri, out) }
+            if (!ok) {
+                out.delete()
+                _toasts.tryEmit("Couldn’t use that picture 🥺")
+                return@launch
+            }
+            val old = _background.value
+            prefs.edit().putString(KEY_BG, out.absolutePath).apply()
+            _background.value = out.absolutePath
+            if (old != null) withContext(Dispatchers.IO) { File(old).delete() }
+        }
+    }
+
+    fun clearBackground() {
+        val old = _background.value
+        prefs.edit().remove(KEY_BG).apply()
+        _background.value = null
+        if (old != null) viewModelScope.launch(Dispatchers.IO) { File(old).delete() }
+    }
+
+    // ---------- used by the rest of the app (see NookBridge) ----------
+
+    /** Adds the song that is playing to Our Playlist. Returns a short message to show. */
+    fun addCurrentSongToPlaylist(): String {
+        if (_roomCode.value.isBlank() || _myId.value.isBlank()) return "Join your Nook first 💌"
+        val now = currentSongForMemory() ?: return "Nothing is playing right now 🎧"
+        addPlaylistSong(now.first, now.second)
+        return "Sent to Our Playlist 🎵"
     }
 
     // ---------- helpers ----------
@@ -540,6 +617,9 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
     private fun emojisFor(type: String) = when (type) {
         "hug" -> listOf("🤗", "💗")
         "kiss" -> listOf("💋", "💕")
+        "goodmorning" -> listOf("☀️", "🌷")
+        "goodnight" -> listOf("🌙", "✨")
+        "miss" -> listOf("🥺", "💗")
         else -> listOf("💌", "💗")
     }
 
@@ -547,6 +627,10 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_ROOM = "room_code"
         private const val KEY_ID = "my_id"
         private const val KEY_SHARE = "share_listening"
+        private const val KEY_THEME = "theme"
+        private const val KEY_DARK = "dark_mode"
+        private const val KEY_BG = "bg_path"
+        private const val KEY_BG_DIM = "bg_dim"
         const val MAX_PHOTOS = 3
     }
 }

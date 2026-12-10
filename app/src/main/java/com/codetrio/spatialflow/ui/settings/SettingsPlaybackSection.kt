@@ -256,6 +256,11 @@ fun PlaybackScreen(
                 { AutoplayRow(autoplayEnabled, onAutoplayToggle) }
             ))
 
+            SettingsHeader("Smart Listening")
+            SettingsGroupCard(listOf(
+                { SkipSilenceRow() }
+            ))
+
             SettingsHeader("Sleep Timer")
             SettingsGroupCard(listOf(
                 { SleepTimerSection(sleepTimerEndTime, sleepTimerMode, onStartSleepTimer, onCancelSleepTimer, onSetEndOfSong) }
@@ -2002,5 +2007,44 @@ private fun RealtimeTelemetryItem(label: String, value: String) {
     }
 }
 
+/** Skips silent gaps inside songs (live recordings, intros). Applied by the playback service. */
+@Composable
+fun SkipSilenceRow() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("AppSettings", android.content.Context.MODE_PRIVATE) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean("skip_silence", false)) }
 
-
+    ListItem(
+        headlineContent = {
+            Text(
+                text = "Skip silence",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        supportingContent = {
+            Text(
+                text = "Jump over quiet gaps in songs",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        leadingContent = {
+            Icon(
+                imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        trailingContent = {
+            Switch(
+                checked = enabled,
+                onCheckedChange = {
+                    enabled = it
+                    prefs.edit().putBoolean("skip_silence", it).apply()
+                }
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    )
+}

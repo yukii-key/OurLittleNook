@@ -129,10 +129,8 @@ fun PlayerHeaderBar(
                 )
             }
 
-            // Standard mode: Song | Video switch (online songs) or "NOW PLAYING" (local files)
-            val videoOn by MusicVideoState.enabled.collectAsStateWithLifecycle()
-            val canVideo = !currentSong?.videoId.isNullOrBlank()
-            if (canVideo || !hasCanvas) {
+            // Standard mode: "NOW PLAYING" label (shown when there is no animated canvas)
+            if (!hasCanvas) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -143,16 +141,12 @@ fun PlayerHeaderBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (canVideo) {
-                        SongVideoSwitch(videoOn = videoOn, contentColor = contentColor)
-                    } else {
-                        Text(
-                            text = "NOW PLAYING",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor
-                        )
-                    }
+                    Text(
+                        text = "NOW PLAYING",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor
+                    )
                 }
             }
         }
@@ -173,42 +167,3 @@ fun PlayerHeaderBar(
     }
 }
 
-/** Small pill with two segments, like YouTube Music: 🎧 Song  |  ▶ Video */
-@Composable
-private fun SongVideoSwitch(videoOn: Boolean, contentColor: Color) {
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(contentColor.copy(alpha = 0.12f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SwitchSegment(Icons.Rounded.Headphones, "Song", !videoOn, contentColor) { MusicVideoState.set(false) }
-        SwitchSegment(Icons.Rounded.Videocam, "Video", videoOn, contentColor) { MusicVideoState.set(true) }
-    }
-}
-
-@Composable
-private fun SwitchSegment(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    contentColor: Color,
-    onClick: () -> Unit
-) {
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (selected) contentColor.copy(alpha = 0.28f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(18.dp))
-        Text(label, color = contentColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-    }
-}

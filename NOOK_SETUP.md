@@ -91,3 +91,20 @@ Settings > Appearance > App Icon now has six new designs. Tapping one changes th
 - **Date idea roulette 🎲**: tap the dice for a surprise date idea.
 
 All of it uses the same Firestore room, and your existing security rules already cover it. Nothing new to set up.
+
+## Update: customizing and new features
+
+- **Customize (Nook tab):** tap the **🎨 Customize** pill under the title. Pick a theme (Strawberry, Lavender, Mint,
+  Peach, Ocean, Cocoa, Midnight), choose Auto/Light/Dark, and set a background picture from your gallery. The cover
+  slider makes the picture lighter or stronger so text stays readable. These choices are saved on your own phone only.
+- **Tabs:** the tab row now scrolls sideways, so "Memories" is no longer cut off.
+- **Memories:** saving can no longer hang while offline (it is kept on the phone and uploaded later), and it tells you
+  when the pictures are too big or your name isn't set yet.
+- **More stickers:** ☀️ morning, 🌙 goodnight and 🥺 miss you next to hug and kiss.
+- **Send to our Nook:** in the player's three-dot menu, one tap adds the playing song to Our Playlist.
+- **Skip silence:** Settings > Playback > Smart Listening.
+- **Removed:** the music video feature (Song/Video switch, full-screen video, the "watch" button) and the
+  "© 2026 Shubham Karande" line at the bottom of Settings.
+
+Credit: this app is based on SpatialFlow by Shubham Karande (https://github.com/MythicalSHUB/SpatialFlow), Apache-2.0.
+The LICENSE and NOTICE files stay in the project, which is what the license asks for.

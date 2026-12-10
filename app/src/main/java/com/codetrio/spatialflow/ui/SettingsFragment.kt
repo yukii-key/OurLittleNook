@@ -3070,12 +3070,6 @@ private fun AppLogoSection(isLandscape: Boolean) {
             fontSize = fontSize.sp,
             letterSpacing = 0.sp
         )
-        Text(
-            text = "© 2026 Shubham Karande",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
     }
 }
 

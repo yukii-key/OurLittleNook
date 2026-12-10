@@ -1402,18 +1402,6 @@ fun PlayerBottomSheetCompose(
                                 isPlaying = isPlaying,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            val videoMode by com.codetrio.spatialflow.ui.player.MusicVideoState.enabled
-                                .collectAsStateWithLifecycle()
-                            val fullyExpanded by remember { derivedStateOf { sheetProgress.value >= 0.95f } }
-                            val videoFullscreen by com.codetrio.spatialflow.ui.player.MusicVideoState.fullscreen
-                                .collectAsStateWithLifecycle()
-                            if (videoMode && fullyExpanded && !isLyricsModeActive && !videoFullscreen && !song.videoId.isNullOrBlank()) {
-                                com.codetrio.spatialflow.ui.player.MusicVideoLayer(
-                                    viewModel = viewModel,
-                                    song = song,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
                         }
                     }
                 }

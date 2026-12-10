@@ -1,0 +1,1446 @@
+diff --git a/NOOK_SETUP.md b/NOOK_SETUP.md
+index 44ba199..82905c4 100644
+--- a/NOOK_SETUP.md
++++ b/NOOK_SETUP.md
+@@ -91,3 +91,20 @@ Settings > Appearance > App Icon now has six new designs. Tapping one changes th
+ - **Date idea roulette 🎲**: tap the dice for a surprise date idea.
+ 
+ All of it uses the same Firestore room, and your existing security rules already cover it. Nothing new to set up.
++
++## Update: customizing and new features
++
++- **Customize (Nook tab):** tap the **🎨 Customize** pill under the title. Pick a theme (Strawberry, Lavender, Mint,
++  Peach, Ocean, Cocoa, Midnight), choose Auto/Light/Dark, and set a background picture from your gallery. The cover
++  slider makes the picture lighter or stronger so text stays readable. These choices are saved on your own phone only.
++- **Tabs:** the tab row now scrolls sideways, so "Memories" is no longer cut off.
++- **Memories:** saving can no longer hang while offline (it is kept on the phone and uploaded later), and it tells you
++  when the pictures are too big or your name isn't set yet.
++- **More stickers:** ☀️ morning, 🌙 goodnight and 🥺 miss you next to hug and kiss.
++- **Send to our Nook:** in the player's three-dot menu, one tap adds the playing song to Our Playlist.
++- **Skip silence:** Settings > Playback > Smart Listening.
++- **Removed:** the music video feature (Song/Video switch, full-screen video, the "watch" button) and the
++  "© 2026 Shubham Karande" line at the bottom of Settings.
++
++Credit: this app is based on SpatialFlow by Shubham Karande (https://github.com/MythicalSHUB/SpatialFlow), Apache-2.0.
++The LICENSE and NOTICE files stay in the project, which is what the license asks for.
+diff --git a/app/src/main/java/com/codetrio/spatialflow/MainActivity.kt b/app/src/main/java/com/codetrio/spatialflow/MainActivity.kt
+index 9a11941..926d2fd 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/MainActivity.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/MainActivity.kt
+@@ -252,6 +252,7 @@ class MainActivity : AppCompatActivity() {
+ 
+         // Share what is playing with your person (Our Little Nook)
+         NowPlayingSync.start(lifecycleScope, nookViewModel, playerViewModel)
++        com.codetrio.spatialflow.nook.NookBridge.viewModel = nookViewModel
+         // Permissions are now handled in Onboarding Screen
+ 
+         setContent {
+@@ -277,19 +278,6 @@ class MainActivity : AppCompatActivity() {
+ 
+             val currentSong by playerViewModel.currentSong.collectAsStateWithLifecycle()
+ 
+-            // Full-screen music video (opened from the video button in the player)
+-            val videoFullscreen by com.codetrio.spatialflow.ui.player.MusicVideoState.fullscreen.collectAsStateWithLifecycle()
+-            val fullscreenSong = currentSong
+-            LaunchedEffect(videoFullscreen, fullscreenSong?.videoId) {
+-                if (videoFullscreen && fullscreenSong?.videoId.isNullOrBlank()) {
+-                    com.codetrio.spatialflow.ui.player.MusicVideoState.setFullscreen(false)
+-                }
+-            }
+-            if (videoFullscreen && fullscreenSong != null && !fullscreenSong.videoId.isNullOrBlank()) {
+-                com.codetrio.spatialflow.ui.player.MusicVideoFullscreen(playerViewModel, fullscreenSong) {
+-                    com.codetrio.spatialflow.ui.player.MusicVideoState.setFullscreen(false)
+-                }
+-            }
+             val playerBackgroundColor by playerViewModel.playerBackgroundColor.collectAsStateWithLifecycle()
+ 
+             // Debounce dynamic album color updates to prevent full-app root recomposition storms
+@@ -985,11 +973,7 @@ class MainActivity : AppCompatActivity() {
+                                         NookScreen(
+                                             viewModel = nookViewModel,
+                                             bottomOverlay = nookNavVisible + nookMini,
+-                                            onPlaySong = { playerViewModel.playSong(it) },
+-                                            onWatchVideo = {
+-                                                com.codetrio.spatialflow.ui.player.MusicVideoState.set(true)
+-                                                playerViewModel.expandPlayer()
+-                                            }
++                                            onPlaySong = { playerViewModel.playSong(it) }
+                                         )
+                                     }
+                                     composableWithBlur("effects") {
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookBridge.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookBridge.kt
+new file mode 100644
+index 0000000..39d469a
+--- /dev/null
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookBridge.kt
+@@ -0,0 +1,34 @@
++package com.codetrio.spatialflow.nook
++
++import android.content.Context
++import android.widget.Toast
++
++/**
++ * Lets other parts of the app (like the player's options menu) talk to the Nook
++ * without knowing about its screens.
++ */
++object NookBridge {
++    @Volatile
++    var viewModel: NookViewModel? = null
++
++    /** "Send to our Nook": puts the song that is playing into Our Playlist. */
++    fun addCurrentSong(context: Context) {
++        val message = viewModel?.addCurrentSongToPlaylist() ?: "Open the Nook tab first 💌"
++        Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
++    }
++}
++
++/** The one-tap stickers you can send in the chat. */
++object NookStickers {
++    class Sticker(val type: String, val emoji: String, val chip: String, val phrase: String)
++
++    val all = listOf(
++        Sticker("hug", "🤗", "🤗 hug", "a hug"),
++        Sticker("kiss", "💋", "💋 kiss", "a kiss"),
++        Sticker("goodmorning", "☀️", "☀️ morning", "a good morning"),
++        Sticker("goodnight", "🌙", "🌙 goodnight", "a good night"),
++        Sticker("miss", "🥺", "🥺 miss you", "a “miss you”")
++    )
++
++    fun byType(type: String): Sticker? = all.firstOrNull { it.type == type }
++}
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookImages.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookImages.kt
+index 6cfafa8..fb55e44 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/nook/NookImages.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookImages.kt
+@@ -15,8 +15,8 @@ import java.io.ByteArrayOutputStream
+  */
+ object NookImages {
+ 
+-    private const val MAX_SIDE = 900
+-    private const val MAX_BYTES = 180_000 // per photo, before Base64 (adds ~33%)
++    private const val MAX_SIDE = 800
++    private const val MAX_BYTES = 150_000 // per photo, before Base64 (adds ~33%)
+ 
+     /** Returns the Base64 text, or null if the picture couldn't be read. Call off the main thread. */
+     fun toBase64Jpeg(resolver: ContentResolver, uri: Uri): String? = try {
+@@ -28,6 +28,15 @@ object NookImages {
+         null
+     }
+ 
++    /** Saves a picked picture (shrunk, upright) as a JPEG file for use as a background. Off the main thread. */
++    fun saveJpeg(resolver: ContentResolver, uri: Uri, out: java.io.File, maxSide: Int = 1600): Boolean = try {
++        val bitmap = decode(resolver, uri, maxSide) ?: return false
++        val oriented = rotate(bitmap, readRotation(resolver, uri))
++        out.outputStream().use { oriented.compress(Bitmap.CompressFormat.JPEG, 85, it) }
++    } catch (_: Throwable) {
++        false
++    }
++
+     fun decodeBase64(data: String): Bitmap? = try {
+         val bytes = Base64.decode(data, Base64.DEFAULT)
+         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+@@ -35,19 +44,19 @@ object NookImages {
+         null
+     }
+ 
+-    private fun decode(resolver: ContentResolver, uri: Uri): Bitmap? {
++    private fun decode(resolver: ContentResolver, uri: Uri, maxSide: Int = MAX_SIDE): Bitmap? {
+         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+ 
+         var sample = 1
+-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
++        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+         val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+ 
+         val longest = maxOf(decoded.width, decoded.height)
+-        if (longest <= MAX_SIDE) return decoded
+-        val scale = MAX_SIDE.toFloat() / longest
++        if (longest <= maxSide) return decoded
++        val scale = maxSide.toFloat() / longest
+         return Bitmap.createScaledBitmap(
+             decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true
+         )
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookRepository.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookRepository.kt
+index f357f8f..e794acc 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/nook/NookRepository.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookRepository.kt
+@@ -127,8 +127,13 @@ object NookRepository {
+         room(code).collection("messages").document(message.id).set(message).awaitResult()
+     }
+ 
+-    suspend fun saveMemory(code: String, memory: NookMemory) {
+-        room(code).collection("memories").document(memory.id).set(memory).awaitResult()
++    /**
++     * Returns true when the server confirmed the save, false when it is only stored on this phone
++     * so far (no internet): Firestore keeps it and uploads it by itself later.
++     */
++    suspend fun saveMemory(code: String, memory: NookMemory): Boolean {
++        val task = room(code).collection("memories").document(memory.id).set(memory)
++        return kotlinx.coroutines.withTimeoutOrNull(10_000L) { task.awaitResult(); true } ?: false
+     }
+ 
+     suspend fun saveSong(code: String, song: NookSong) {
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookScreen.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookScreen.kt
+index 5ad4be6..8df195c 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/nook/NookScreen.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookScreen.kt
+@@ -1,5 +1,8 @@
+ package com.codetrio.spatialflow.nook
+ 
++import androidx.compose.material3.SliderDefaults
++import androidx.compose.material3.Slider
++import androidx.compose.foundation.shape.CircleShape
+ import android.app.DatePickerDialog
+ import android.content.ClipData
+ import android.content.ClipboardManager
+@@ -70,11 +73,19 @@ fun NookScreen(
+     viewModel: NookViewModel,
+     /** Real height of everything drawn over the bottom of this screen (nav bar + mini player). */
+     bottomOverlay: Dp,
+-    onPlaySong: (SongItem) -> Unit = {},
+-    /** Called after a song is loaded when the user taps "watch": switch the player to video. */
+-    onWatchVideo: () -> Unit = {}
++    onPlaySong: (SongItem) -> Unit = {}
+ ) {
+-    NookTheme {
++    val themeId by viewModel.themeId.collectAsStateWithLifecycle()
++    val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
++    val bgPath by viewModel.background.collectAsStateWithLifecycle()
++    val bgDim by viewModel.bgDim.collectAsStateWithLifecycle()
++    val bgBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, bgPath) {
++        value = bgPath?.let { path ->
++            withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }
++        }
++    }
++
++    NookTheme(themeId, darkMode) {
+         val palette = LocalNook.current
+         val room by viewModel.roomCode.collectAsStateWithLifecycle()
+ 
+@@ -99,11 +110,21 @@ fun NookScreen(
+                 }
+                 .background(Brush.verticalGradient(listOf(palette.bg, palette.bg2)))
+         ) {
++            bgBitmap?.let { bmp ->
++                Image(
++                    bitmap = bmp,
++                    contentDescription = null,
++                    contentScale = ContentScale.Crop,
++                    modifier = Modifier.fillMaxSize()
++                )
++                // A soft cover in the theme colour keeps the text readable on any picture.
++                Box(Modifier.fillMaxSize().background(palette.bg.copy(alpha = bgDim)))
++            }
+             FloatingHearts()
+             if (room.isBlank()) {
+                 PairingScreen(onJoin = { viewModel.joinRoom(it) })
+             } else {
+-                NookMain(viewModel, bottomPad, onPlaySong, onWatchVideo)
++                NookMain(viewModel, bottomPad, onPlaySong)
+             }
+             BurstLayer(viewModel.bursts)
+             ToastHost(viewModel.toasts, bottomPad)
+@@ -183,7 +204,7 @@ private fun PairingScreen(onJoin: (String) -> String?) {
+ // ---------------------------------------------------------------------------
+ 
+ @Composable
+-private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit, onWatchVideo: () -> Unit) {
++private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit) {
+     val people by vm.people.collectAsStateWithLifecycle()
+     val myId by vm.myId.collectAsStateWithLifecycle()
+     val loaded by vm.peopleLoaded.collectAsStateWithLifecycle()
+@@ -196,12 +217,12 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
+     val jar by vm.jar.collectAsStateWithLifecycle()
+     val roomInfo by vm.roomInfo.collectAsStateWithLifecycle()
+     val playSong = rememberSongPlayer(vm, onPlaySong)
+-    val watchSong = rememberVideoPlayer(vm, onPlaySong, onWatchVideo)
+ 
+     val me = people[myId]
+     val other = people.values.firstOrNull { it.id != myId }
+     var tab by rememberSaveable { mutableIntStateOf(0) }
+     var showSetup by rememberSaveable { mutableStateOf(false) }
++    var showCustomize by rememberSaveable { mutableStateOf(false) }
+     val needsProfile = loaded && me == null
+ 
+     Column(
+@@ -210,19 +231,20 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
+             .statusBarsPadding()
+     ) {
+         Header(me, other) { showSetup = true }
+-        NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onWatch = watchSong) { vm.setShareListening(it) }
++        NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onCustomize = { showCustomize = true }) { vm.setShareListening(it) }
+         TogetherRow(roomInfo) { field, date -> vm.saveRoomDate(field, date) }
+ 
+         Row(
+             Modifier
+                 .fillMaxWidth()
++                .horizontalScroll(rememberScrollState())
+                 .padding(horizontal = 14.dp, vertical = 8.dp),
+             horizontalArrangement = Arrangement.spacedBy(8.dp)
+         ) {
+-            TabButton("💌 Chat", tab == 0, Modifier.weight(1f)) { tab = 0 }
+-            TabButton("📸 Memories", tab == 1, Modifier.weight(1f)) { tab = 1 }
+-            TabButton("🎵 Playlist", tab == 2, Modifier.weight(1f)) { tab = 2 }
+-            TabButton("✨ Fun", tab == 3, Modifier.weight(1f)) { tab = 3 }
++            TabButton("💌 Chat", tab == 0, Modifier) { tab = 0 }
++            TabButton("📸 Memories", tab == 1, Modifier) { tab = 1 }
++            TabButton("🎵 Playlist", tab == 2, Modifier) { tab = 2 }
++            TabButton("✨ Fun", tab == 3, Modifier) { tab = 3 }
+         }
+ 
+         Box(Modifier.weight(1f)) {
+@@ -235,6 +257,10 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
+         }
+     }
+ 
++    if (showCustomize) {
++        CustomizeDialog(vm) { showCustomize = false }
++    }
++
+     if (showSetup || needsProfile) {
+         SetupDialog(
+             initialName = me?.name ?: "",
+@@ -326,7 +352,7 @@ private fun NowPlayingRow(
+     myId: String,
+     share: Boolean,
+     onPlay: (String, String) -> Unit,
+-    onWatch: (String, String) -> Unit,
++    onCustomize: () -> Unit,
+     onToggleShare: (Boolean) -> Unit
+ ) {
+     val p = LocalNook.current
+@@ -342,6 +368,9 @@ private fun NowPlayingRow(
+         horizontalArrangement = Arrangement.spacedBy(6.dp),
+         verticalAlignment = Alignment.CenterVertically
+     ) {
++        Pill(onClick = onCustomize) {
++            Text("🎨 Customize", color = p.ink, fontSize = 12.sp)
++        }
+         listening.forEach { person ->
+             val who = if (person.id == myId) "You" else person.name
+             val icon = if (person.songPlaying) "🎵" else "⏸"
+@@ -352,11 +381,6 @@ private fun NowPlayingRow(
+                     color = p.pink2, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                     modifier = Modifier.clickable { onPlay(person.song, person.songUrl) }
+                 )
+-                Text(
+-                    "  🎬 watch",
+-                    color = p.pink2, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+-                    modifier = Modifier.clickable { onWatch(person.song, person.songUrl) }
+-                )
+                 if (person.songUrl.startsWith("https://")) {
+                     Text(
+                         "  ▶ open",
+@@ -455,21 +479,22 @@ private fun MessagesTab(
+                         EmojiChip(m, selected = mood == m) { mood = if (mood == m) "" else m }
+                     }
+                 }
+-                Spacer(Modifier.width(6.dp))
+-                Text(
+-                    "🤗 hug", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+-                    modifier = Modifier
+-                        .clip(RoundedCornerShape(14.dp))
+-                        .clickable { vm.sendSticker("hug") }
+-                        .padding(6.dp)
+-                )
+-                Text(
+-                    "💋 kiss", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+-                    modifier = Modifier
+-                        .clip(RoundedCornerShape(14.dp))
+-                        .clickable { vm.sendSticker("kiss") }
+-                        .padding(6.dp)
+-                )
++            }
++            Row(
++                Modifier
++                    .fillMaxWidth()
++                    .horizontalScroll(rememberScrollState()),
++                horizontalArrangement = Arrangement.spacedBy(4.dp)
++            ) {
++                NookStickers.all.forEach { sticker ->
++                    Text(
++                        sticker.chip, color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
++                        modifier = Modifier
++                            .clip(RoundedCornerShape(14.dp))
++                            .clickable { vm.sendSticker(sticker.type) }
++                            .padding(6.dp)
++                    )
++                }
+             }
+             Spacer(Modifier.height(6.dp))
+             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -500,7 +525,8 @@ private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?) {
+     val p = LocalNook.current
+     val name = if (mine) "You" else person?.name ?: "Someone"
+ 
+-    if (m.type == "hug" || m.type == "kiss") {
++    val sticker = NookStickers.byType(m.type)
++    if (sticker != null) {
+         val wiggle by rememberInfiniteTransition(label = "wiggle").animateFloat(
+             initialValue = -8f, targetValue = 8f,
+             animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+@@ -508,11 +534,11 @@ private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?) {
+         )
+         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+             Text(
+-                if (m.type == "hug") "🤗" else "💋",
++                sticker.emoji,
+                 fontSize = 44.sp,
+                 modifier = Modifier.graphicsLayer { rotationZ = wiggle }
+             )
+-            Text("$name sent a ${m.type}", color = p.soft, fontSize = 13.sp)
++            Text("$name sent ${sticker.phrase}", color = p.soft, fontSize = 13.sp)
+         }
+         return
+     }
+@@ -871,37 +897,6 @@ private fun rememberSongPlayer(vm: NookViewModel, onPlaySong: (SongItem) -> Unit
+     }
+ }
+ 
+-/**
+- * Like [rememberSongPlayer], but also flips the player to its Video mode and opens it, so one tap
+- * on "watch" shows the music video (the app's own Song/Video switch does the actual playback).
+- */
+-@Composable
+-private fun rememberVideoPlayer(
+-    vm: NookViewModel,
+-    onPlaySong: (SongItem) -> Unit,
+-    onWatchVideo: () -> Unit
+-): (String, String) -> Unit {
+-    val scope = rememberCoroutineScope()
+-    val latestPlay by rememberUpdatedState(onPlaySong)
+-    val latestWatch by rememberUpdatedState(onWatchVideo)
+-    return remember(vm) {
+-        { label: String, link: String ->
+-            scope.launch {
+-                val song = try { NookSongPlayer.resolve(label, link) } catch (_: Exception) { null }
+-                if (song == null) {
+-                    vm.toast("Couldn’t find that song 🥺")
+-                } else {
+-                    vm.toast("🎬 $label")
+-                    latestPlay(song)
+-                    delay(450) // let the player load the song before opening it
+-                    latestWatch()
+-                }
+-            }
+-            Unit
+-        }
+-    }
+-}
+-
+ @Composable
+ private fun PlaylistTab(
+     vm: NookViewModel,
+@@ -1131,6 +1126,116 @@ private fun SetupDialog(
+     }
+ }
+ 
++// ---------------------------------------------------------------------------
++// Customize: themes and background picture (saved on this phone only)
++// ---------------------------------------------------------------------------
++
++@Composable
++private fun CustomizeDialog(vm: NookViewModel, onDismiss: () -> Unit) {
++    val p = LocalNook.current
++    val themeId by vm.themeId.collectAsStateWithLifecycle()
++    val darkMode by vm.darkMode.collectAsStateWithLifecycle()
++    val bgPath by vm.background.collectAsStateWithLifecycle()
++    val bgDim by vm.bgDim.collectAsStateWithLifecycle()
++    val pickBackground = rememberLauncherForActivityResult(
++        ActivityResultContracts.PickVisualMedia()
++    ) { uri -> if (uri != null) vm.setBackground(uri) }
++
++    Dialog(onDismissRequest = onDismiss) {
++        val shape = RoundedCornerShape(26.dp)
++        Column(
++            Modifier
++                .clip(shape)
++                .background(p.card)
++                .verticalScroll(rememberScrollState())
++                .padding(20.dp),
++            verticalArrangement = Arrangement.spacedBy(12.dp)
++        ) {
++            Text("Make it yours 🎨", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
++            Text("These choices are only on your phone.", color = p.soft, fontSize = 12.sp)
++
++            Text("Theme", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
++            Row(
++                Modifier.horizontalScroll(rememberScrollState()),
++                horizontalArrangement = Arrangement.spacedBy(8.dp)
++            ) {
++                NookThemes.all.forEach { def ->
++                    ThemeSwatch(def, selected = def.id == themeId) { vm.setTheme(def.id) }
++                }
++            }
++
++            Text("Light or dark", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
++            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                listOf("auto" to "🌗 Auto", "light" to "☀️ Light", "dark" to "🌙 Dark").forEach { (key, label) ->
++                    val chipShape = RoundedCornerShape(14.dp)
++                    Text(
++                        label,
++                        color = if (darkMode == key) Color.White else p.ink,
++                        fontSize = 13.sp,
++                        fontWeight = FontWeight.Bold,
++                        modifier = Modifier
++                            .clip(chipShape)
++                            .background(if (darkMode == key) p.pink2 else p.bg)
++                            .border(2.dp, if (darkMode == key) p.pink2 else p.line, chipShape)
++                            .clickable { vm.setDarkMode(key) }
++                            .padding(horizontal = 12.dp, vertical = 6.dp)
++                    )
++                }
++            }
++
++            Text("Background picture", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
++            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                NookButton(if (bgPath == null) "🖼 Choose picture" else "🖼 Change") {
++                    pickBackground.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
++                }
++                if (bgPath != null) {
++                    NookButton("✕ Remove", background = p.soft) { vm.clearBackground() }
++                }
++            }
++            if (bgPath != null) {
++                Text("Cover (higher = easier to read)", color = p.soft, fontSize = 12.sp)
++                Slider(
++                    value = bgDim,
++                    onValueChange = { vm.setBackgroundDim(it) },
++                    valueRange = 0.15f..0.9f,
++                    colors = SliderDefaults.colors(
++                        thumbColor = p.pink2,
++                        activeTrackColor = p.pink2,
++                        inactiveTrackColor = p.line
++                    )
++                )
++            }
++
++            NookButton("Done 💖", onClick = onDismiss)
++        }
++    }
++}
++
++@Composable
++private fun ThemeSwatch(def: NookThemeDef, selected: Boolean, onClick: () -> Unit) {
++    val p = LocalNook.current
++    val pal = def.light
++    Column(
++        horizontalAlignment = Alignment.CenterHorizontally,
++        modifier = Modifier
++            .clip(RoundedCornerShape(16.dp))
++            .clickable(onClick = onClick)
++            .padding(4.dp)
++    ) {
++        Box(
++            Modifier
++                .size(52.dp)
++                .clip(CircleShape)
++                .background(Brush.linearGradient(listOf(pal.bg2, pal.pink2)))
++                .border(if (selected) 3.dp else 1.dp, if (selected) p.pink2 else p.line, CircleShape),
++            contentAlignment = Alignment.Center
++        ) {
++            Text(def.emoji, fontSize = 22.sp)
++        }
++        Text(def.label, color = p.ink, fontSize = 11.sp, maxLines = 1)
++    }
++}
++
+ // ---------------------------------------------------------------------------
+ // Small shared pieces
+ // ---------------------------------------------------------------------------
+@@ -1196,10 +1301,10 @@ private fun TabButton(label: String, selected: Boolean, modifier: Modifier, onCl
+             .background(if (selected) p.pink else p.card)
+             .border(2.dp, if (selected) p.pink else p.line, shape)
+             .clickable(onClick = onClick)
+-            .padding(vertical = 8.dp),
++            .padding(horizontal = 16.dp, vertical = 8.dp),
+         contentAlignment = Alignment.Center
+     ) {
+-        Text(label, color = if (selected) Color.White else p.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
++        Text(label, color = if (selected) Color.White else p.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookTheme.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookTheme.kt
+index 3d4312c..d270f00 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/nook/NookTheme.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookTheme.kt
+@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ 
+-/** The pastel palette from the web version, with a dark variant. */
++/** The colours used all over the Nook. */
+ class NookPalette(
+     val bg: Color,
+     val bg2: Color,
+@@ -22,32 +22,83 @@ class NookPalette(
+     val line: Color
+ )
+ 
+-val NookLight = NookPalette(
+-    bg = Color(0xFFFFF5F7),
+-    bg2 = Color(0xFFFFE3EC),
+-    card = Color(0xFFFFFFFF),
+-    ink = Color(0xFF5A3B45),
+-    soft = Color(0xFFA77B8A),
+-    pink = Color(0xFFFF8FB1),
+-    pink2 = Color(0xFFFF6F9C),
+-    mine = Color(0xFFFFD1DF),
+-    theirs = Color(0xFFFFFFFF),
+-    line = Color(0xFFFFD9E4)
++/** One choosable theme: a light and a dark version of the same look. */
++class NookThemeDef(
++    val id: String,
++    val label: String,
++    val emoji: String,
++    val light: NookPalette,
++    val dark: NookPalette
+ )
+ 
+-val NookDark = NookPalette(
+-    bg = Color(0xFF2A1B24),
+-    bg2 = Color(0xFF36212D),
+-    card = Color(0xFF3A2631),
+-    ink = Color(0xFFFFE6EE),
+-    soft = Color(0xFFD7AEBD),
+-    pink = Color(0xFFFF8FB1),
+-    pink2 = Color(0xFFFF6F9C),
+-    mine = Color(0xFF7A3F58),
+-    theirs = Color(0xFF45303B),
+-    line = Color(0xFF5A3A48)
++private fun pal(
++    bg: Long, bg2: Long, card: Long, ink: Long, soft: Long,
++    pink: Long, pink2: Long, mine: Long, theirs: Long, line: Long
++) = NookPalette(
++    Color(bg), Color(bg2), Color(card), Color(ink), Color(soft),
++    Color(pink), Color(pink2), Color(mine), Color(theirs), Color(line)
+ )
+ 
++val NookLight = pal(
++    0xFFFFF5F7, 0xFFFFE3EC, 0xFFFFFFFF, 0xFF5A3B45, 0xFFA77B8A,
++    0xFFFF8FB1, 0xFFFF6F9C, 0xFFFFD1DF, 0xFFFFFFFF, 0xFFFFD9E4
++)
++
++val NookDark = pal(
++    0xFF2A1B24, 0xFF36212D, 0xFF3A2631, 0xFFFFE6EE, 0xFFD7AEBD,
++    0xFFFF8FB1, 0xFFFF6F9C, 0xFF7A3F58, 0xFF45303B, 0xFF5A3A48
++)
++
++private val MidnightDark = pal(
++    0xFF120F24, 0xFF1D1840, 0xFF241E4D, 0xFFEDE9FF, 0xFFA9A2D6,
++    0xFFFFD27A, 0xFFFFB84A, 0xFF4B3F8F, 0xFF2F2763, 0xFF3E3580
++)
++
++object NookThemes {
++    val all: List<NookThemeDef> = listOf(
++        NookThemeDef("strawberry", "Strawberry", "🍓", NookLight, NookDark),
++        NookThemeDef(
++            "lavender", "Lavender", "💜",
++            pal(0xFFF6F0FF, 0xFFE6DAFF, 0xFFFFFFFF, 0xFF473B63, 0xFF8C7FB0,
++                0xFFB79CFF, 0xFF9A7BFF, 0xFFDCCFFF, 0xFFFFFFFF, 0xFFE3D8FF),
++            pal(0xFF1E1A2E, 0xFF2A2340, 0xFF302848, 0xFFF0E9FF, 0xFFBFB1E0,
++                0xFFB79CFF, 0xFF9A7BFF, 0xFF5A4A8C, 0xFF3A3157, 0xFF4A3F70)
++        ),
++        NookThemeDef(
++            "mint", "Mint", "🌿",
++            pal(0xFFF0FBF5, 0xFFD7F3E3, 0xFFFFFFFF, 0xFF2F5444, 0xFF6F9B88,
++                0xFF7FD6A6, 0xFF4FBF86, 0xFFC8EEDB, 0xFFFFFFFF, 0xFFCDEBDD),
++            pal(0xFF15231C, 0xFF1D3228, 0xFF223A2E, 0xFFE3F8EC, 0xFF9CC7B1,
++                0xFF7FD6A6, 0xFF4FBF86, 0xFF2F6A4D, 0xFF2B4638, 0xFF35604A)
++        ),
++        NookThemeDef(
++            "peach", "Peach", "🍑",
++            pal(0xFFFFF6EE, 0xFFFFE2CC, 0xFFFFFFFF, 0xFF5E3D2E, 0xFFB08068,
++                0xFFFFA97A, 0xFFFF8A50, 0xFFFFD7BC, 0xFFFFFFFF, 0xFFFFDDC8),
++            pal(0xFF2A1D16, 0xFF3A2619, 0xFF402C20, 0xFFFFEBDD, 0xFFD9B49C,
++                0xFFFFA97A, 0xFFFF8A50, 0xFF8A4A2A, 0xFF4A3427, 0xFF66402D)
++        ),
++        NookThemeDef(
++            "ocean", "Ocean", "🌊",
++            pal(0xFFF0F8FF, 0xFFD6ECFB, 0xFFFFFFFF, 0xFF2D4A63, 0xFF6E94B3,
++                0xFF7CC4F5, 0xFF4AA8EA, 0xFFC9E6FA, 0xFFFFFFFF, 0xFFCFE5F5),
++            pal(0xFF101D2A, 0xFF172A3C, 0xFF1C3348, 0xFFE3F2FF, 0xFF9CBDD8,
++                0xFF7CC4F5, 0xFF4AA8EA, 0xFF2C5F8A, 0xFF26435C, 0xFF2F5675)
++        ),
++        NookThemeDef(
++            "cocoa", "Cocoa", "☕",
++            pal(0xFFFBF3EA, 0xFFEBD8C3, 0xFFFFFBF6, 0xFF4B3426, 0xFF9A7A63,
++                0xFFC98F63, 0xFFB5703F, 0xFFEBCFB3, 0xFFFFFBF6, 0xFFE6D2BC),
++            pal(0xFF231A14, 0xFF31241B, 0xFF3A2B20, 0xFFF5E8DA, 0xFFCDB199,
++                0xFFC98F63, 0xFFD98A4A, 0xFF6B4A33, 0xFF46352A, 0xFF5C4433)
++        ),
++        // Midnight is always dark, whatever the phone is set to.
++        NookThemeDef("midnight", "Midnight", "🌙", MidnightDark, MidnightDark)
++    )
++
++    fun byId(id: String): NookThemeDef = all.firstOrNull { it.id == id } ?: all.first()
++}
++
+ val LocalNook = staticCompositionLocalOf { NookLight }
+ 
+ object NookLayout {
+@@ -61,8 +112,20 @@ object NookLayout {
+     val idleBottomPadding: Dp = 8.dp
+ }
+ 
++/** [darkMode] is "auto" (follow the phone), "light" or "dark". */
+ @Composable
+-fun NookTheme(content: @Composable () -> Unit) {
+-    val palette = if (isSystemInDarkTheme()) NookDark else NookLight
++fun NookTheme(
++    themeId: String = "strawberry",
++    darkMode: String = "auto",
++    content: @Composable () -> Unit
++) {
++    val systemDark = isSystemInDarkTheme()
++    val dark = when (darkMode) {
++        "dark" -> true
++        "light" -> false
++        else -> systemDark
++    }
++    val def = NookThemes.byId(themeId)
++    val palette = if (dark) def.dark else def.light
+     CompositionLocalProvider(LocalNook provides palette, content = content)
+ }
+diff --git a/app/src/main/java/com/codetrio/spatialflow/nook/NookViewModel.kt b/app/src/main/java/com/codetrio/spatialflow/nook/NookViewModel.kt
+index 145bf16..d683f99 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/nook/NookViewModel.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/nook/NookViewModel.kt
+@@ -1,5 +1,6 @@
+ package com.codetrio.spatialflow.nook
+ 
++import java.io.File
+ import android.app.Application
+ import android.content.Context
+ import android.os.Build
+@@ -26,6 +27,21 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+ 
+     private val prefs = app.getSharedPreferences("nook", Context.MODE_PRIVATE)
+ 
++    // ---- look & feel (saved on this phone only) ----
++    private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, "strawberry") ?: "strawberry")
++    val themeId: StateFlow<String> = _themeId.asStateFlow()
++
++    private val _darkMode = MutableStateFlow(prefs.getString(KEY_DARK, "auto") ?: "auto")
++    val darkMode: StateFlow<String> = _darkMode.asStateFlow()
++
++    private val _background = MutableStateFlow(prefs.getString(KEY_BG, null)?.takeIf { File(it).exists() })
++    /** Path of the custom background picture, or null. */
++    val background: StateFlow<String?> = _background.asStateFlow()
++
++    private val _bgDim = MutableStateFlow(prefs.getFloat(KEY_BG_DIM, 0.55f))
++    /** How strongly the theme colour covers the picture (higher = easier to read). */
++    val bgDim: StateFlow<Float> = _bgDim.asStateFlow()
++
+     private val _roomCode = MutableStateFlow(prefs.getString(KEY_ROOM, "") ?: "")
+     val roomCode: StateFlow<String> = _roomCode.asStateFlow()
+ 
+@@ -258,6 +274,7 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+         val code = _roomCode.value
+         val cleanTitle = title.trim()
+         if (code.isBlank() || cleanTitle.isEmpty() || _myId.value.isBlank()) {
++            _toasts.tryEmit("Set your name first (tap the bunny and bear) 🌷")
+             onDone(false)
+             return
+         }
+@@ -285,8 +302,17 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+                     song = song.trim(),
+                     songUrl = if (songUrl.startsWith("https://")) songUrl else ""
+                 )
++                // Firestore documents are limited to 1 MB; stay well under it.
++                if (photos.sumOf { it.length } > 800_000) {
++                    _toasts.tryEmit("Those pictures are too big, try fewer or smaller ones 🥺")
++                    onDone(false)
++                    return@launch
++                }
+                 _bursts.tryEmit(listOf("📸", "💖"))
+-                NookRepository.saveMemory(code, memory)
++                val confirmed = NookRepository.saveMemory(code, memory)
++                if (!confirmed) {
++                    _toasts.tryEmit("Saved on this phone 📴 It will upload when you’re back online")
++                }
+                 onDone(true)
+             } catch (e: Exception) {
+                 _toasts.tryEmit("Couldn’t save, try again 🥺")
+@@ -414,6 +440,57 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+         }
+     }
+ 
++    // ---------- look & feel ----------
++
++    fun setTheme(id: String) {
++        _themeId.value = id
++        prefs.edit().putString(KEY_THEME, id).apply()
++    }
++
++    fun setDarkMode(mode: String) {
++        _darkMode.value = mode
++        prefs.edit().putString(KEY_DARK, mode).apply()
++    }
++
++    fun setBackgroundDim(value: Float) {
++        _bgDim.value = value
++        prefs.edit().putFloat(KEY_BG_DIM, value).apply()
++    }
++
++    fun setBackground(uri: Uri) {
++        viewModelScope.launch {
++            val app = getApplication<Application>()
++            val out = File(app.filesDir, "nook_bg_${System.currentTimeMillis()}.jpg")
++            val ok = withContext(Dispatchers.IO) { NookImages.saveJpeg(app.contentResolver, uri, out) }
++            if (!ok) {
++                out.delete()
++                _toasts.tryEmit("Couldn’t use that picture 🥺")
++                return@launch
++            }
++            val old = _background.value
++            prefs.edit().putString(KEY_BG, out.absolutePath).apply()
++            _background.value = out.absolutePath
++            if (old != null) withContext(Dispatchers.IO) { File(old).delete() }
++        }
++    }
++
++    fun clearBackground() {
++        val old = _background.value
++        prefs.edit().remove(KEY_BG).apply()
++        _background.value = null
++        if (old != null) viewModelScope.launch(Dispatchers.IO) { File(old).delete() }
++    }
++
++    // ---------- used by the rest of the app (see NookBridge) ----------
++
++    /** Adds the song that is playing to Our Playlist. Returns a short message to show. */
++    fun addCurrentSongToPlaylist(): String {
++        if (_roomCode.value.isBlank() || _myId.value.isBlank()) return "Join your Nook first 💌"
++        val now = currentSongForMemory() ?: return "Nothing is playing right now 🎧"
++        addPlaylistSong(now.first, now.second)
++        return "Sent to Our Playlist 🎵"
++    }
++
+     // ---------- helpers ----------
+ 
+     // ---------- fun stuff: daily question, love jar, heartbeat ----------
+@@ -540,6 +617,9 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+     private fun emojisFor(type: String) = when (type) {
+         "hug" -> listOf("🤗", "💗")
+         "kiss" -> listOf("💋", "💕")
++        "goodmorning" -> listOf("☀️", "🌷")
++        "goodnight" -> listOf("🌙", "✨")
++        "miss" -> listOf("🥺", "💗")
+         else -> listOf("💌", "💗")
+     }
+ 
+@@ -547,6 +627,10 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
+         private const val KEY_ROOM = "room_code"
+         private const val KEY_ID = "my_id"
+         private const val KEY_SHARE = "share_listening"
++        private const val KEY_THEME = "theme"
++        private const val KEY_DARK = "dark_mode"
++        private const val KEY_BG = "bg_path"
++        private const val KEY_BG_DIM = "bg_dim"
+         const val MAX_PHOTOS = 3
+     }
+ }
+diff --git a/app/src/main/java/com/codetrio/spatialflow/service/AudioPlaybackService.kt b/app/src/main/java/com/codetrio/spatialflow/service/AudioPlaybackService.kt
+index a1d6b74..24e6403 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/service/AudioPlaybackService.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/service/AudioPlaybackService.kt
+@@ -1408,7 +1408,7 @@ class AudioPlaybackService : MediaSessionService() {
+             .build()
+         playerInstance.setAudioAttributes(attrs, handleAudioFocus)
+         playerInstance.setWakeMode(C.WAKE_MODE_NETWORK)
+-        playerInstance.skipSilenceEnabled = false
++        playerInstance.skipSilenceEnabled = appSettings.getBoolean("skip_silence", false)
+ 
+         // Add real-time format and DAC synchronization analytics listener
+         playerInstance.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+@@ -3896,6 +3896,11 @@ class AudioPlaybackService : MediaSessionService() {
+             if (KEY_CROSSFADE_DURATION == key || KEY_CROSSFADE_ENABLED == key || "crossfade_mode" == key || KEY_AUDIO_FOCUS == key || "autoplay_enabled" == key || KEY_DISCONNECT_ACTION == key || KEY_RESUME_ON_CONNECT == key || KEY_AUTOMIX_ENABLED == key || KEY_AUTOMIX_PERFORMANCE_MODE == key) {
+                 loadAudioPreferences()
+             }
++            if ("skip_silence" == key) {
++                val skip = prefs.getBoolean("skip_silence", false)
++                try { player.skipSilenceEnabled = skip } catch (_: Exception) {}
++                try { nextPlayer?.skipSilenceEnabled = skip } catch (_: Exception) {}
++            }
+             if ("haptic_pause_background" == key) {
+                 hapticPauseInBackground = prefs.getBoolean("haptic_pause_background", true)
+             }
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/PlayerBottomSheetCompose.kt b/app/src/main/java/com/codetrio/spatialflow/ui/PlayerBottomSheetCompose.kt
+index c28e9b5..4748436 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/PlayerBottomSheetCompose.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/ui/PlayerBottomSheetCompose.kt
+@@ -1402,18 +1402,6 @@ fun PlayerBottomSheetCompose(
+                                 isPlaying = isPlaying,
+                                 modifier = Modifier.fillMaxSize()
+                             )
+-                            val videoMode by com.codetrio.spatialflow.ui.player.MusicVideoState.enabled
+-                                .collectAsStateWithLifecycle()
+-                            val fullyExpanded by remember { derivedStateOf { sheetProgress.value >= 0.95f } }
+-                            val videoFullscreen by com.codetrio.spatialflow.ui.player.MusicVideoState.fullscreen
+-                                .collectAsStateWithLifecycle()
+-                            if (videoMode && fullyExpanded && !isLyricsModeActive && !videoFullscreen && !song.videoId.isNullOrBlank()) {
+-                                com.codetrio.spatialflow.ui.player.MusicVideoLayer(
+-                                    viewModel = viewModel,
+-                                    song = song,
+-                                    modifier = Modifier.fillMaxSize()
+-                                )
+-                            }
+                         }
+                     }
+                 }
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/SettingsFragment.kt b/app/src/main/java/com/codetrio/spatialflow/ui/SettingsFragment.kt
+index 49a5a00..416e5dd 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/SettingsFragment.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/ui/SettingsFragment.kt
+@@ -3070,12 +3070,6 @@ private fun AppLogoSection(isLandscape: Boolean) {
+             fontSize = fontSize.sp,
+             letterSpacing = 0.sp
+         )
+-        Text(
+-            text = "© 2026 Shubham Karande",
+-            style = MaterialTheme.typography.bodySmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            modifier = Modifier.padding(top = 4.dp)
+-        )
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/player/MusicVideo.kt b/app/src/main/java/com/codetrio/spatialflow/ui/player/MusicVideo.kt
+deleted file mode 100644
+index 2b7e5d5..0000000
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/player/MusicVideo.kt
++++ /dev/null
+@@ -1,347 +0,0 @@
+-package com.codetrio.spatialflow.ui.player
+-
+-import android.app.Activity
+-import android.content.ContextWrapper
+-import android.content.pm.ActivityInfo
+-import android.widget.Toast
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.interaction.MutableInteractionSource
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.statusBarsPadding
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.rounded.Close
+-import androidx.compose.material.icons.rounded.Fullscreen
+-import androidx.compose.material.icons.rounded.Pause
+-import androidx.compose.material.icons.rounded.PlayArrow
+-import androidx.compose.material3.Icon
+-import androidx.compose.material3.IconButton
+-import androidx.compose.material3.Slider
+-import androidx.compose.material3.SliderDefaults
+-import androidx.compose.material3.Text
+-import androidx.compose.runtime.SideEffect
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.platform.LocalView
+-import androidx.compose.ui.text.style.TextOverflow
+-import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+-import androidx.compose.ui.window.Dialog
+-import androidx.compose.ui.window.DialogProperties
+-import androidx.compose.ui.window.DialogWindowProvider
+-import androidx.core.view.WindowCompat
+-import androidx.core.view.WindowInsetsCompat
+-import androidx.core.view.WindowInsetsControllerCompat
+-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+-import androidx.compose.animation.core.animateFloatAsState
+-import androidx.compose.animation.core.tween
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.DisposableEffect
+-import androidx.compose.runtime.LaunchedEffect
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clipToBounds
+-import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.graphicsLayer
+-import androidx.compose.ui.layout.ContentScale
+-import androidx.compose.ui.platform.LocalContext
+-import androidx.media3.common.C
+-import androidx.media3.common.MediaItem
+-import androidx.media3.common.PlaybackParameters
+-import androidx.media3.common.Player
+-import androidx.media3.datasource.okhttp.OkHttpDataSource
+-import androidx.media3.exoplayer.ExoPlayer
+-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+-import androidx.media3.ui.compose.ContentFrame
+-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+-import com.codetrio.spatialflow.data.innertube.NewPipeStreamExtractor
+-import com.codetrio.spatialflow.model.SongItem
+-import com.codetrio.spatialflow.viewmodel.PlayerSharedViewModel
+-import kotlinx.coroutines.delay
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.asStateFlow
+-import kotlinx.coroutines.isActive
+-import okhttp3.OkHttpClient
+-import kotlin.math.abs
+-
+-/** Whether the player is in "Video" mode (true) or normal "Song" mode (false). */
+-object MusicVideoState {
+-    private val _enabled = MutableStateFlow(false)
+-    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+-    fun set(on: Boolean) {
+-        _enabled.value = on
+-    }
+-
+-    /** True while the video is shown full screen (landscape). */
+-    private val _fullscreen = MutableStateFlow(false)
+-    val fullscreen: StateFlow<Boolean> = _fullscreen.asStateFlow()
+-    fun setFullscreen(on: Boolean) {
+-        _fullscreen.value = on
+-    }
+-}
+-
+-private object MusicVideoNet {
+-    val dataSourceFactory: OkHttpDataSource.Factory by lazy {
+-        val client = OkHttpClient.Builder()
+-            .followRedirects(true)
+-            .followSslRedirects(true)
+-            .addInterceptor { chain ->
+-                val request = chain.request()
+-                val profiled = com.codetrio.spatialflow.util.StreamClientUtils
+-                    .applyRequestProfile(request.newBuilder(), request).build()
+-                var response = chain.proceed(profiled)
+-                if (request.url.host.contains("googlevideo.com") && response.code == 403) {
+-                    response.close()
+-                    val retry = request.newBuilder()
+-                        .header("User-Agent", com.codetrio.spatialflow.util.StreamClientUtils.USER_AGENT_ANDROID_VR)
+-                        .removeHeader("Origin")
+-                        .removeHeader("Referer")
+-                        .build()
+-                    response = chain.proceed(retry)
+-                }
+-                response
+-            }
+-            .build()
+-        OkHttpDataSource.Factory(client)
+-    }
+-}
+-
+-/**
+- * Shows the song's video on top of the album art. The video is played silently (no audio track)
+- * and kept in step with the app's normal audio player, so all sound effects still apply.
+- * Draws nothing until the first video frame is ready, so the album art stays visible meanwhile.
+- */
+-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+-@Composable
+-fun MusicVideoLayer(
+-    viewModel: PlayerSharedViewModel,
+-    song: SongItem,
+-    modifier: Modifier = Modifier,
+-    showFullscreenButton: Boolean = true
+-) {
+-    val context = LocalContext.current
+-    val videoId = song.videoId
+-    var videoUrl by remember(videoId) { mutableStateOf<String?>(null) }
+-    var failed by remember(videoId) { mutableStateOf(false) }
+-    var ready by remember(videoId) { mutableStateOf(false) }
+-
+-    LaunchedEffect(videoId) {
+-        if (videoId.isNullOrBlank()) {
+-            failed = true
+-            return@LaunchedEffect
+-        }
+-        val url = NewPipeStreamExtractor.getVideoOnlyUrl(videoId)
+-        if (url == null) failed = true else videoUrl = url
+-    }
+-    LaunchedEffect(failed) {
+-        if (failed) Toast.makeText(context, "No video available for this song", Toast.LENGTH_SHORT).show()
+-    }
+-
+-    val url = videoUrl ?: return
+-
+-    val exo = remember(url) {
+-        ExoPlayer.Builder(context)
+-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MusicVideoNet.dataSourceFactory))
+-            .build()
+-            .apply {
+-                trackSelectionParameters = trackSelectionParameters.buildUpon()
+-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+-                    .build()
+-                volume = 0f
+-                repeatMode = Player.REPEAT_MODE_OFF
+-                setMediaItem(MediaItem.fromUri(url))
+-                prepare()
+-            }
+-    }
+-
+-    DisposableEffect(exo) {
+-        val listener = object : Player.Listener {
+-            override fun onRenderedFirstFrame() {
+-                ready = true
+-            }
+-
+-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+-                failed = true
+-                videoUrl = null
+-            }
+-        }
+-        exo.addListener(listener)
+-        onDispose {
+-            exo.removeListener(listener)
+-            exo.release()
+-        }
+-    }
+-
+-    // Keep the silent video in step with the real audio player.
+-    LaunchedEffect(exo) {
+-        var seeded = false
+-        while (isActive) {
+-            val master = runCatching { viewModel.audioService?.player }.getOrNull()
+-            if (master != null) {
+-                val target = master.currentPosition
+-                val speed = master.playbackParameters.speed
+-                if (exo.playbackParameters.speed != speed) {
+-                    exo.playbackParameters = PlaybackParameters(speed)
+-                }
+-                if (exo.playbackState == Player.STATE_READY) {
+-                    val drift = abs(exo.currentPosition - target)
+-                    val limit = if (master.isPlaying) 700L else 250L
+-                    if (!seeded || drift > limit) {
+-                        exo.seekTo(target)
+-                        seeded = true
+-                    }
+-                }
+-                exo.playWhenReady = master.isPlaying
+-            }
+-            delay(400)
+-        }
+-    }
+-
+-    val fade by animateFloatAsState(
+-        targetValue = if (ready) 1f else 0f,
+-        animationSpec = tween(durationMillis = 300),
+-        label = "musicVideoFade"
+-    )
+-
+-    Box(
+-        modifier = modifier
+-            .fillMaxSize()
+-            .clipToBounds()
+-            .graphicsLayer { alpha = fade }
+-            .background(Color.Black)
+-    ) {
+-        ContentFrame(
+-            player = exo,
+-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+-            contentScale = ContentScale.Fit,
+-            keepContentOnReset = false,
+-            shutter = {},
+-            modifier = Modifier.fillMaxSize()
+-        )
+-        if (showFullscreenButton) {
+-            IconButton(
+-                onClick = { MusicVideoState.setFullscreen(true) },
+-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+-            ) {
+-                Icon(Icons.Rounded.Fullscreen, contentDescription = "Full screen", tint = Color.White)
+-            }
+-        }
+-    }
+-}
+-
+-private fun android.content.Context.findActivity(): Activity? {
+-    var c: android.content.Context? = this
+-    while (c is ContextWrapper) {
+-        if (c is Activity) return c
+-        c = c.baseContext
+-    }
+-    return null
+-}
+-
+-/**
+- * The music video full screen: rotates to landscape, shows the video big on black, and gives you
+- * play/pause, a seek bar and a close button (tap the picture to show or hide them).
+- * It reuses [MusicVideoLayer], so the video stays in step with the normal audio player.
+- */
+-@Composable
+-fun MusicVideoFullscreen(
+-    viewModel: PlayerSharedViewModel,
+-    song: SongItem,
+-    onClose: () -> Unit
+-) {
+-    val context = LocalContext.current
+-    DisposableEffect(Unit) {
+-        val activity = context.findActivity()
+-        val previous = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+-        onDispose { activity?.requestedOrientation = previous }
+-    }
+-
+-    Dialog(
+-        onDismissRequest = onClose,
+-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+-    ) {
+-        val view = LocalView.current
+-        SideEffect {
+-            (view.parent as? DialogWindowProvider)?.window?.let { w ->
+-                WindowCompat.setDecorFitsSystemWindows(w, false)
+-                WindowInsetsControllerCompat(w, view).apply {
+-                    hide(WindowInsetsCompat.Type.systemBars())
+-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+-                }
+-            }
+-        }
+-
+-        val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+-        val position by viewModel.currentPosition.collectAsStateWithLifecycle()
+-        val duration by viewModel.duration.collectAsStateWithLifecycle()
+-        var controls by remember { mutableStateOf(true) }
+-        var dragging by remember { mutableStateOf<Float?>(null) }
+-        LaunchedEffect(controls, dragging) {
+-            if (controls && dragging == null) {
+-                delay(3500)
+-                controls = false
+-            }
+-        }
+-
+-        Box(
+-            Modifier
+-                .fillMaxSize()
+-                .background(Color.Black)
+-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+-                    controls = !controls
+-                }
+-        ) {
+-            MusicVideoLayer(viewModel, song, Modifier.fillMaxSize(), showFullscreenButton = false)
+-
+-            if (controls) {
+-                Row(
+-                    Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    IconButton(onClick = onClose) {
+-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+-                    }
+-                    Column(Modifier.weight(1f)) {
+-                        Text(song.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+-                        Text(song.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+-                    }
+-                }
+-                Row(
+-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    IconButton(onClick = { if (isPlaying) viewModel.pauseAudio() else viewModel.playAudio() }) {
+-                        Icon(
+-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+-                            contentDescription = if (isPlaying) "Pause" else "Play",
+-                            tint = Color.White
+-                        )
+-                    }
+-                    Slider(
+-                        value = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+-                        onValueChange = { dragging = it },
+-                        onValueChangeFinished = {
+-                            dragging?.let { viewModel.seekTo((it * duration).toInt()) }
+-                            dragging = null
+-                        },
+-                        colors = SliderDefaults.colors(
+-                            thumbColor = Color.White,
+-                            activeTrackColor = Color.White,
+-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+-                        ),
+-                        modifier = Modifier.weight(1f)
+-                    )
+-                }
+-            }
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerHeaderBar.kt b/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerHeaderBar.kt
+index 1746b0f..505512e 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerHeaderBar.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerHeaderBar.kt
+@@ -129,10 +129,8 @@ fun PlayerHeaderBar(
+                 )
+             }
+ 
+-            // Standard mode: Song | Video switch (online songs) or "NOW PLAYING" (local files)
+-            val videoOn by MusicVideoState.enabled.collectAsStateWithLifecycle()
+-            val canVideo = !currentSong?.videoId.isNullOrBlank()
+-            if (canVideo || !hasCanvas) {
++            // Standard mode: "NOW PLAYING" label (shown when there is no animated canvas)
++            if (!hasCanvas) {
+                 Box(
+                     modifier = Modifier
+                         .fillMaxWidth()
+@@ -143,16 +141,12 @@ fun PlayerHeaderBar(
+                         },
+                     contentAlignment = Alignment.Center
+                 ) {
+-                    if (canVideo) {
+-                        SongVideoSwitch(videoOn = videoOn, contentColor = contentColor)
+-                    } else {
+-                        Text(
+-                            text = "NOW PLAYING",
+-                            style = MaterialTheme.typography.labelLarge,
+-                            fontWeight = FontWeight.Bold,
+-                            color = contentColor
+-                        )
+-                    }
++                    Text(
++                        text = "NOW PLAYING",
++                        style = MaterialTheme.typography.labelLarge,
++                        fontWeight = FontWeight.Bold,
++                        color = contentColor
++                    )
+                 }
+             }
+         }
+@@ -173,42 +167,3 @@ fun PlayerHeaderBar(
+     }
+ }
+ 
+-/** Small pill with two segments, like YouTube Music: 🎧 Song  |  ▶ Video */
+-@Composable
+-private fun SongVideoSwitch(videoOn: Boolean, contentColor: Color) {
+-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+-    Row(
+-        modifier = Modifier
+-            .clip(shape)
+-            .background(contentColor.copy(alpha = 0.12f))
+-            .padding(3.dp),
+-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        SwitchSegment(Icons.Rounded.Headphones, "Song", !videoOn, contentColor) { MusicVideoState.set(false) }
+-        SwitchSegment(Icons.Rounded.Videocam, "Video", videoOn, contentColor) { MusicVideoState.set(true) }
+-    }
+-}
+-
+-@Composable
+-private fun SwitchSegment(
+-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+-    label: String,
+-    selected: Boolean,
+-    contentColor: Color,
+-    onClick: () -> Unit
+-) {
+-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+-    Row(
+-        modifier = Modifier
+-            .clip(shape)
+-            .background(if (selected) contentColor.copy(alpha = 0.28f) else Color.Transparent)
+-            .clickable(onClick = onClick)
+-            .padding(horizontal = 12.dp, vertical = 6.dp),
+-        verticalAlignment = Alignment.CenterVertically,
+-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+-    ) {
+-        Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(18.dp))
+-        Text(label, color = contentColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+-    }
+-}
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerOptionsBottomSheet.kt b/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerOptionsBottomSheet.kt
+index cb400b1..c95c63a 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerOptionsBottomSheet.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/ui/player/PlayerOptionsBottomSheet.kt
+@@ -2,6 +2,7 @@
+ 
+ package com.codetrio.spatialflow.ui.player
+ 
++import androidx.compose.material.icons.rounded.Favorite
+ import android.content.ClipData
+ import android.content.ClipboardManager
+ import android.content.Context
+@@ -867,6 +868,23 @@ private fun MainOptionsView(
+                         modifier = Modifier.weight(1f)
+                     )
+                 }
++                Spacer(modifier = Modifier.height(8.dp))
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    horizontalArrangement = Arrangement.spacedBy(8.dp)
++                ) {
++                    OptionGridTile(
++                        icon = Icons.Rounded.Favorite,
++                        title = "Send to our Nook",
++                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
++                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
++                        onClick = {
++                            onDismissRequest()
++                            com.codetrio.spatialflow.nook.NookBridge.addCurrentSong(context)
++                        },
++                        modifier = Modifier.weight(1f)
++                    )
++                }
+             }
+         }
+ 
+diff --git a/app/src/main/java/com/codetrio/spatialflow/ui/settings/SettingsPlaybackSection.kt b/app/src/main/java/com/codetrio/spatialflow/ui/settings/SettingsPlaybackSection.kt
+index d64e7aa..d102e62 100644
+--- a/app/src/main/java/com/codetrio/spatialflow/ui/settings/SettingsPlaybackSection.kt
++++ b/app/src/main/java/com/codetrio/spatialflow/ui/settings/SettingsPlaybackSection.kt
+@@ -256,6 +256,11 @@ fun PlaybackScreen(
+                 { AutoplayRow(autoplayEnabled, onAutoplayToggle) }
+             ))
+ 
++            SettingsHeader("Smart Listening")
++            SettingsGroupCard(listOf(
++                { SkipSilenceRow() }
++            ))
++
+             SettingsHeader("Sleep Timer")
+             SettingsGroupCard(listOf(
+                 { SleepTimerSection(sleepTimerEndTime, sleepTimerMode, onStartSleepTimer, onCancelSleepTimer, onSetEndOfSong) }
+@@ -2002,5 +2007,44 @@ private fun RealtimeTelemetryItem(label: String, value: String) {
+     }
+ }
+ 
++/** Skips silent gaps inside songs (live recordings, intros). Applied by the playback service. */
++@Composable
++fun SkipSilenceRow() {
++    val context = LocalContext.current
++    val prefs = remember { context.getSharedPreferences("AppSettings", android.content.Context.MODE_PRIVATE) }
++    var enabled by remember { mutableStateOf(prefs.getBoolean("skip_silence", false)) }
+ 
+-
++    ListItem(
++        headlineContent = {
++            Text(
++                text = "Skip silence",
++                style = MaterialTheme.typography.bodyLarge,
++                fontWeight = FontWeight.SemiBold
++            )
++        },
++        supportingContent = {
++            Text(
++                text = "Jump over quiet gaps in songs",
++                style = MaterialTheme.typography.bodyMedium,
++                color = MaterialTheme.colorScheme.onSurfaceVariant
++            )
++        },
++        leadingContent = {
++            Icon(
++                imageVector = Icons.Rounded.GraphicEq,
++                contentDescription = null,
++                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
++            )
++        },
++        trailingContent = {
++            Switch(
++                checked = enabled,
++                onCheckedChange = {
++                    enabled = it
++                    prefs.edit().putBoolean("skip_silence", it).apply()
++                }
++            )
++        },
++        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
++    )
++}
